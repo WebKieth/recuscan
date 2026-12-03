@@ -6,6 +6,8 @@ set -euo pipefail
 : "${ANDROID_KEY_ALIAS:?}" "${ANDROID_KEY_PASSWORD:?}"
 
 tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
+expected_version=$(node -p "const c = require('./src-tauri/tauri.ci.conf.json'); c.version ?? require('./src-tauri/tauri.conf.json').version")
+expected_code=$(node -p "require('./src-tauri/tauri.ci.conf.json').bundle.android.versionCode")
 keystore=$(mktemp "$RUNNER_TEMP/recuscan-keystore.XXXXXX")
 trap 'rm -f "$keystore"' EXIT
 chmod 600 "$keystore"
@@ -29,6 +31,14 @@ for entry in arm64-v8a:arm64 armeabi-v7a:arm; do
     "$output"
   "$tools/apksigner" verify --verbose "$output"
   "$tools/zipalign" -c -P 16 4 "$output"
+  # Check the compiled manifest, not just the generated XML or Gradle config.
+  package_info=$("$tools/aapt" dump badging "$output" | grep '^package:')
+  if [[ "$package_info" != *"versionName='$expected_version'"* ||
+        "$package_info" != *"versionCode='$expected_code'"* ]]; then
+    echo "::error::Unexpected or missing version metadata in $output: $package_info"
+    exit 1
+  fi
+  echo "$output: $package_info"
 done
 
 # apksigner may create sidecar .idsig files; only publish APKs and checksums.

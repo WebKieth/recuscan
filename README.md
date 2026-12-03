@@ -39,6 +39,8 @@ Android: установите Android SDK/NDK по [инструкции Tauri](
 
 В [GitHub Releases](https://github.com/WebKieth/recuscan/releases) автоматически собираются Android APK (ARM64/ARMv7), Windows x64 (`.exe`, `.msi`), Ubuntu x64 (`.deb`, `.AppImage`) и macOS Universal (`.dmg`, Intel и Apple Silicon). `latest` — тестовые сборки из `main`, теги `vX.Y.Z` — стабильные релизы. Файл `SHA256SUMS.txt` содержит контрольные суммы всех пакетов.
 
+Версия приложения — `0.1.5` (следующий стабильный тег: `v0.1.5`). При Android-релизе CI явно записывает `android:versionName` (версия тега или текущая версия приложения) и `android:versionCode` (`1000000 + GITHUB_RUN_NUMBER`) в генерируемый манифест приложения. После подписи проверяются эти же поля в итоговом APK; пакет без корректной версии не публикуется.
+
 Десктопные пакеты не подписаны сертификатами разработчика Microsoft/Apple; macOS-сборки не нотариализованы. Возможны предупреждения SmartScreen/Gatekeeper. Ubuntu-пакеты собираются на Ubuntu 22.04; для `.deb` системные зависимости устанавливает пакетный менеджер.
 
 ## Тестирование без машины

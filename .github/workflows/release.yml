@@ -71,6 +71,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Test Android version metadata
+        run: node --test .github/scripts/android-version.test.mjs
+
       - name: Prepare build version
         run: |
           node --input-type=module <<'JS'
@@ -94,6 +97,9 @@ jobs:
           org.gradle.parallel=false
           org.gradle.workers.max=1
           EOF
+
+      - name: Set Android manifest version metadata
+        run: node .github/scripts/android-version.mjs
 
       - name: Generate RecuScan launcher icons
         # android init creates default Tauri icons in the ignored gen/ tree.
