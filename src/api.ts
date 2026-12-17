@@ -132,13 +132,14 @@ export const api = {
 
 /** Подписка на поток живых данных. Возвращает функцию отписки. */
 export function onSample(cb: (s: Sample) => void): Promise<() => void> {
-  return listen<Sample>("obd-sample", (e) => {
-    cb(e.payload);
-    if (e.payload.key === "maf") {
+  const receive = (sample: Sample) => {
+    cb(sample);
+    if (sample.key === "maf") {
       // Только приближение для бензина при λ≈1. Не учитывает обогащение
       // и отсечку впрыска; STFT/LTFT не являются прямым измерением расхода.
-      cb({ ...e.payload, key: "fuel_rate_maf", name: "Расход (оценка по MAF)",
-        unit: "л/ч", value: e.payload.value * 3600 / (14.7 * 720) });
+      cb({ ...sample, key: "fuel_rate_maf", name: "Расход (оценка по MAF)",
+        unit: "л/ч", value: sample.value * 3600 / (14.7 * 720) });
     }
-  });
+  };
+  return listen<Sample>("obd-sample", (e) => receive(e.payload));
 }

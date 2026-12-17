@@ -50,6 +50,10 @@ import java.util.UUID
                 Manifest.permission.BLUETOOTH_SCAN
             ],
             alias = "bluetooth"
+        ),
+        Permission(
+            strings = [Manifest.permission.POST_NOTIFICATIONS],
+            alias = "notifications"
         )
     ]
 )
@@ -58,6 +62,40 @@ class BtSppPlugin(private val activity: Activity) : Plugin(activity) {
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
     private var socket: BluetoothSocket? = null
+
+    @Command
+    fun startBackground(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissionForAlias("notifications", invoke, "backgroundPermissionCallback")
+            return
+        }
+        doStartBackground(invoke)
+    }
+
+    @PermissionCallback
+    private fun backgroundPermissionCallback(invoke: Invoke) {
+        // Отказ в уведомлениях не запрещает Android foreground service.
+        doStartBackground(invoke)
+    }
+
+    private fun doStartBackground(invoke: Invoke) {
+        try {
+            val intent = Intent(activity, MonitoringService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) activity.startForegroundService(intent)
+            else activity.startService(intent)
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject("Не удалось запустить фоновый мониторинг: ${e.message}")
+        }
+    }
+
+    @Command
+    fun stopBackground(invoke: Invoke) {
+        activity.stopService(Intent(activity, MonitoringService::class.java))
+        invoke.resolve()
+    }
 
     private fun adapter(): BluetoothAdapter? {
         val manager = activity.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager

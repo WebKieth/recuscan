@@ -16,6 +16,7 @@ interface Props {
 export function LiveChart({ series, title, onEdit, onRemove }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState<Record<string, number>>({});
+  const units = [...new Set(series.map((s) => s.unit))];
 
   useEffect(() => {
     const el = containerRef.current;
@@ -30,24 +31,33 @@ export function LiveChart({ series, title, onEdit, onRemove }: Props) {
     let latest: Record<string, number> = {};
     const chart = new uPlot({
       width: el.clientWidth || 560,
-      height: 240,
+      height: el.clientWidth < 600 ? 232 : 272,
+      padding: [28, 1, 0, 1],
       legend: { show: false },
       scales: Object.fromEntries([
         ["x", { time: true }],
         ...units.map((unit) => [scaleKey(unit), { auto: true }]),
       ]),
       axes: [
-        { stroke: "#9aa4b2", grid: { show: false } },
+        { stroke: "#788493", grid: { show: false }, ticks: { show: false },
+          size: 28, gap: 8, font: "11px system-ui", space: 80,
+          values: (_u, splits) => splits.map((ts, i) => i === 0 || i === splits.length - 1 ? "" :
+            new Date(ts * 1000).toLocaleTimeString("ru-RU", { minute: "2-digit", second: "2-digit" })) },
         ...units.map((unit, i) => ({
-          scale: scaleKey(unit), label: unit, size: 48, labelSize: 18,
+          scale: scaleKey(unit), size: 0, gap: 8, alignTo: 2,
+          align: i % 2 === 0 ? 1 : 2,
           side: i % 2 === 0 ? 3 : 1,
+          font: "11px system-ui", space: 44,
           stroke: CHART_COLORS[series.findIndex((s) => s.unit === unit)],
-          grid: { show: i === 0, stroke: "#2a2f3a" },
+          ticks: { show: false },
+          border: { show: true, stroke: "#3a4554", width: 1 },
+          grid: { show: i === 0, stroke: "#28303b", dash: [3, 5] },
         })),
       ],
       series: [{}, ...series.map((s, i) => ({
         label: s.name, scale: scaleKey(s.unit), stroke: CHART_COLORS[i],
-        width: 2, spanGaps: true,
+        width: 2, spanGaps: true, points: { show: false },
+        fill: series.length === 1 ? `${CHART_COLORS[i]}0a` : undefined,
         value: (_u: uPlot, value: number | null) => value == null ? "—" : `${value.toFixed(1)} ${s.unit}`,
       }))],
     }, data as uPlot.AlignedData, el);
@@ -80,7 +90,7 @@ export function LiveChart({ series, title, onEdit, onRemove }: Props) {
       dirty = false;
     }, 400);
     const resize = new ResizeObserver(() => {
-      if (el.clientWidth) chart.setSize({ width: el.clientWidth, height: 240 });
+      if (el.clientWidth) chart.setSize({ width: el.clientWidth, height: el.clientWidth < 600 ? 232 : 272 });
     });
     resize.observe(el);
     return () => {
@@ -93,7 +103,7 @@ export function LiveChart({ series, title, onEdit, onRemove }: Props) {
   }, [series]);
 
   return (
-    <div className="card chart-card">
+    <div className="card chart-card live-chart">
       <div className="chart-head">
         <strong>{title}</strong>
         <div className="chart-actions">
@@ -104,12 +114,17 @@ export function LiveChart({ series, title, onEdit, onRemove }: Props) {
       <div className="chart-legend">
         {series.map((s, i) => (
           <span key={s.key} style={{ color: CHART_COLORS[i] }}>
-            ● {s.name}: <b>{current[s.key] === undefined ? "—" : current[s.key].toFixed(1)} {s.unit}</b>
+            <span className="series-label"><span className="series-swatch" style={{ background: CHART_COLORS[i] }} />{s.name}</span>
+            <b>{current[s.key] === undefined ? "—" : current[s.key].toLocaleString("ru-RU", { maximumFractionDigits: s.key === "rpm" || s.key === "speed" ? 0 : 1 })}<small>{s.unit}</small></b>
           </span>
         ))}
       </div>
-      <div className="plot-container" ref={containerRef} />
-      <p className="hint">Время · последние {WINDOW_SEC} с · шкалы по единицам измерения</p>
+      <div className="live-plot">
+        <div className="plot-units" aria-hidden="true">
+          {units.map((unit) => <span key={unit} style={{ color: CHART_COLORS[series.findIndex((s) => s.unit === unit)] }}>{unit}</span>)}
+        </div>
+        <div className="plot-container" ref={containerRef} />
+      </div>
     </div>
   );
 }

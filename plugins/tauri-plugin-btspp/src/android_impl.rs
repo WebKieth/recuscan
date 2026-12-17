@@ -26,6 +26,16 @@ impl<R: Runtime> Clone for BtSpp<R> {
 }
 
 impl<R: Runtime> BtSpp<R> {
+    pub fn start_background(&self) -> Result<()> {
+        self.0.run_mobile_plugin::<()>("startBackground", ())?;
+        Ok(())
+    }
+
+    pub fn stop_background(&self) -> Result<()> {
+        self.0.run_mobile_plugin::<()>("stopBackground", ())?;
+        Ok(())
+    }
+
     /// Сопряжённые устройства Bluetooth.
     pub fn list_paired(&self) -> Result<Vec<BtDevice>> {
         let resp: ListPairedResponse = self.0.run_mobile_plugin("listPaired", ())?;

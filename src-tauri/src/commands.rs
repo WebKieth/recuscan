@@ -235,10 +235,14 @@ fn current_year() -> u16 {
 }
 
 #[tauri::command]
-pub async fn disconnect(state: State<'_, AppState>) -> Result<(), String> {
-    if let Some(h) = state.monitor.lock().await.take() {
-        h.abort();
-    }
+pub async fn disconnect(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    stop_monitoring(app.clone(), state.clone()).await?;
+    // Завершаем экспорт и при отключении, а не только кнопкой на экране мониторинга.
+    stop_logging(app.clone(), state.clone()).await?;
+    #[cfg(target_os = "android")]
+    app.state::<tauri_plugin_btspp::BtSpp<tauri::Wry>>()
+        .disconnect()
+        .map_err(|e| e.to_string())?;
     state.conn.lock().await.take();
     state.vehicle.lock().await.take();
     Ok(())
@@ -421,9 +425,7 @@ pub async fn start_monitoring(
     state: State<'_, AppState>,
     keys: Vec<String>,
 ) -> Result<(), String> {
-    if let Some(h) = state.monitor.lock().await.take() {
-        h.abort();
-    }
+    let mut monitor = state.monitor.lock().await;
     let conn = state.conn.lock().await.clone();
     let conn = conn.ok_or(ObdError::NotConnected).map_err(err)?;
     let log = state.log.clone();
@@ -432,6 +434,15 @@ pub async fn start_monitoring(
         keys.iter().filter_map(|k| pid::by_key(k)).collect();
     if defs.is_empty() {
         return Err("не выбрано ни одного поддерживаемого PID".into());
+    }
+
+    #[cfg(target_os = "android")]
+    app.state::<tauri_plugin_btspp::BtSpp<tauri::Wry>>()
+        .start_background()
+        .map_err(|e| e.to_string())?;
+    if let Some(h) = monitor.take() {
+        h.abort();
+        let _ = h.await;
     }
 
     let handle = tokio::spawn(async move {
@@ -499,15 +510,23 @@ pub async fn start_monitoring(
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     });
-    *state.monitor.lock().await = Some(handle);
+    *monitor = Some(handle);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn stop_monitoring(state: State<'_, AppState>) -> Result<(), String> {
-    if let Some(h) = state.monitor.lock().await.take() {
+pub async fn stop_monitoring(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let mut monitor = state.monitor.lock().await;
+    if let Some(h) = monitor.take() {
         h.abort();
+        let _ = h.await;
     }
+    #[cfg(target_os = "android")]
+    app.state::<tauri_plugin_btspp::BtSpp<tauri::Wry>>()
+        .stop_background()
+        .map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
     Ok(())
 }
 
@@ -556,8 +575,8 @@ pub async fn stop_logging(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<LogSummary>, String> {
-    let logger = state.log.lock().await.take();
-    let Some(mut logger) = logger else {
+    let mut log = state.log.lock().await;
+    let Some(logger) = log.as_mut() else {
         return Ok(None);
     };
     logger.flush();
@@ -585,7 +604,10 @@ pub async fn stop_logging(
         )
     };
     let label = write_export(&app, &settings, &name, fmt.mime(), &data)?;
-    let _ = std::fs::remove_file(&logger.path);
+    // При ошибке экспорта оставляем сессию для повторной попытки.
+    let path = logger.path.clone();
+    log.take();
+    let _ = std::fs::remove_file(path);
     Ok(Some(LogSummary { path: label, rows }))
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, ExportSettings, PidInfo } from "../api";
 import { ChartConfig, CHART_STORAGE, FUEL_PID, loadCharts, monitoringKeys, PRESETS } from "../charts";
 import { CHART_COLORS, LiveChart } from "./LiveChart";
+import { Drawer } from "./Drawer";
 
 const DEFAULTS = ["rpm", "speed", "stft1", "maf"];
 
@@ -18,6 +19,7 @@ export function Dashboard({ connected }: { connected: boolean }) {
   const [draft, setDraft] = useState<ChartConfig | null>(null);
   const [running, setRunning] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [drawer, setDrawer] = useState<"help" | "settings" | null>(null);
   const [logInfo, setLogInfo] = useState<string | null>(null);
   const [exportSettings, setExportSettings] = useState<ExportSettings | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,12 +40,6 @@ export function Dashboard({ connected }: { connected: boolean }) {
 
   useEffect(() => {
     api.getExportSettings().then(setExportSettings).catch(() => {});
-  }, []);
-
-  // Мониторинг принадлежит экрану: при уходе не оставляем скрытый опрос адаптера.
-  useEffect(() => () => {
-    void api.stopMonitoring().catch(() => {});
-    void api.stopLogging().catch(() => {});
   }, []);
 
   const available = useMemo(() => pids.some((p) => p.key === "maf") ? [...pids, FUEL_PID] : pids, [pids]);
@@ -83,6 +79,7 @@ export function Dashboard({ connected }: { connected: boolean }) {
   }
 
   async function toggleRecording() {
+    setBusy(true);
     setError(null);
     try {
       if (!recording) {
@@ -96,6 +93,7 @@ export function Dashboard({ connected }: { connected: boolean }) {
       }
     }
     catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
   }
 
   async function setFormat(format: string) {
@@ -118,6 +116,7 @@ export function Dashboard({ connected }: { connected: boolean }) {
 
   function create(title = "Сводный график", presetKeys: string[] = []) {
     setDraft({ id: crypto.randomUUID(), title, keys: presetKeys });
+    setDrawer("settings");
   }
 
   function save() {
@@ -131,10 +130,33 @@ export function Dashboard({ connected }: { connected: boolean }) {
   if (!connected) return <p className="hint">Сначала подключитесь к адаптеру на вкладке «Подключение».</p>;
 
   return (
-    <section>
-      <div className="card">
-        <h2>Параметры мониторинга</h2>
-        <p className="hint">Отдельные графики. Параметры сводных графиков добавляются в опрос автоматически.</p>
+    <section className="monitoring">
+      <div className="monitoring-controls">
+        <div className="monitoring-heading">
+          <div className="monitoring-title"><h1>Мониторинг</h1>
+            <span className={`live-badge${running ? " is-live" : ""}`}>
+              <span />{running ? "В эфире" : "Остановлен"}
+            </span>
+          </div>
+          <div className="monitoring-tools">
+            <button className="icon-button info-button" aria-label="Как пользоваться мониторингом" onClick={() => setDrawer("help")}>i</button>
+            <button className="icon-button" aria-label="Настройки мониторинга" onClick={() => setDrawer("settings")}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="3" fill="var(--bg)" /><circle cx="15" cy="17" r="3" fill="var(--bg)" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div className="monitoring-toolbar">
+          {running ? <button className="monitor-stop" disabled={busy} onClick={stop}>Ⅱ Остановить</button> :
+            <button className="primary" onClick={start} disabled={busy || !keys.length}>▶ Начать</button>}
+          <button className={recording ? "record-button is-recording" : "record-button"} disabled={!running || busy} onClick={toggleRecording}>
+            <span className="record-dot" />{recording ? "Стоп запись" : "Запись лога"}
+          </button>
+          <span className="monitoring-meta">{keys.length} PID <span>·</span> 60 с</span>
+        </div>
+        <details className="monitoring-parameters">
+          <summary><span>Параметры мониторинга</span><span className="badge">{selected.filter((k) => meta[k]).length}</span><span className="disclosure-arrow">⌄</span></summary>
         <div className="pid-picker">
           {available.map((p) => (
             <label key={p.key} className={selected.includes(p.key) ? "chip on" : "chip"}>
@@ -143,24 +165,45 @@ export function Dashboard({ connected }: { connected: boolean }) {
             </label>
           ))}
         </div>
-        <div className="form-row">
-          {running ? <button disabled={busy} onClick={stop}>Остановить</button> :
-            <button className="primary" onClick={start} disabled={busy || !keys.length}>Старт мониторинга</button>}
-          <button disabled={!running || busy} onClick={toggleRecording}>
-            {recording ? "■ Стоп запись" : `● Запись лога${exportSettings ? ` (${exportSettings.format_label})` : ""}`}
-          </button>
-          <span className="hint">В опросе: {keys.length} PID. Чем их больше, тем ниже частота обновления.</span>
-        </div>
-        {logInfo && <p className="hint">{logInfo}</p>}
+        </details>
+        {logInfo && <p className="hint log-status" role="status">{logInfo}</p>}
         {error && <p role="alert" className="error">Ошибка: {error}</p>}
       </div>
 
-      <div className="card">
+      <div className="charts monitoring-charts">
+        {combined.map((c) => <div key={c.id}>
+          <LiveChart title={c.title} series={c.series}
+            onEdit={!running && !busy ? () => { setDraft({ id: c.id, title: c.title, keys: c.keys }); setDrawer("settings"); } : undefined}
+            onRemove={!running && !busy ? () => setCharts((prev) => prev.filter((item) => item.id !== c.id)) : undefined} />
+          {c.series.length !== c.keys.length && <p className="hint">Часть параметров этого набора недоступна на текущем ЭБУ.</p>}
+        </div>)}
+        {singles.map((series) => <LiveChart key={series[0].key} title={series[0].name} series={series} />)}
+      </div>
+      <div className="monitoring-bottom">
+        <button onClick={() => setDrawer("settings")}>+ Настроить графики</button>
+        <span className="hint">{combined.length + singles.length} графиков</span>
+      </div>
+
+      <Drawer open={drawer === "help"} title="Как пользоваться" onClose={() => setDrawer(null)}>
+        <div className="help-intro"><span className="help-icon">i</span><p>Все данные — перед глазами.<br /><span>Настройте опрос один раз и следите за поездкой.</span></p></div>
+        <section className="help-section"><span className="help-step">01</span><h3>Выберите параметры</h3>
+          <p>Раскройте «Параметры мониторинга» и отметьте нужные значения. Каждое получит отдельный график. Параметры сводных графиков добавляются в опрос автоматически.</p>
+          <p>Чем больше PID, тем ниже частота обновления. Чтобы изменить набор, остановите мониторинг.</p></section>
+        <section className="help-section"><span className="help-step">02</span><h3>Читайте графики</h3>
+          <p>На экране — последние 60 секунд. Цвет линии соответствует значению в легенде. Единицы измерения находятся сверху внутри графика; для разных единиц используются левая и правая шкалы.</p>
+          <p>В настройках можно создать сводный график: до 4 линий и 2 единиц измерения. Наборы сохраняются на устройстве.</p></section>
+        <section className="help-section"><span className="help-step">03</span><h3>Запишите поездку</h3>
+          <p>Запустите мониторинг и нажмите «Запись лога». Формат и папка экспорта выбираются в настройках. При остановке запись экспортируется; открыть её можно в «Анализе логов».</p>
+          <p>На Android мониторинг и запись продолжаются при смене вкладки и выключении экрана. «Остановить» или отключение адаптера завершает опрос и сохраняет запись.</p>
+          <p>XLS предназначен только для экспорта в Excel. Для анализа в приложении используйте CSV или JSON.</p></section>
+        <section className="help-section"><h3>Что показывают шаблоны</h3>
+          {PRESETS.map((preset) => <p key={preset.title}><strong>{preset.title}.</strong> {preset.hint}</p>)}
+          <p className="help-warning">Оценка расхода по MAF предполагает бензин и λ≈1: не учитывает обогащение и отсечку топлива, не подходит для дизеля и ГБО. Узкополосные лямбда-графики через ELM327 не заменяют осциллограф.</p></section>
+      </Drawer>
+
+      <Drawer open={drawer === "settings"} title="Настройки мониторинга" onClose={() => { setDrawer(null); setDraft(null); }}>
+      <div className="settings-section">
         <h2>Экспорт логов</h2>
-        <p className="hint">
-          Запись идёт во временный файл и при остановке экспортируется в выбранной папке и формате.
-          Открыть записанные логи можно на вкладке «Анализ логов».
-        </p>
         <div className="form-row">
           <label>Формат
             <span className="pid-picker" role="group" aria-label="Формат экспорта">
@@ -192,19 +235,17 @@ export function Dashboard({ connected }: { connected: boolean }) {
         )}
       </div>
 
-      <div className="card">
+      <div className="settings-section">
         <h2>Конструктор сводных графиков</h2>
-        <p className="hint">До 4 линий и 2 единиц измерения: левая и правая оси Y. Общая ось X — время. Наборы сохраняются на этом устройстве.</p>
         {running && <p className="hint">Для изменения набора остановите мониторинг.</p>}
         <button disabled={running || busy} onClick={() => create()}>+ Создать график</button>
         <div className="presets">
-          {PRESETS.map((preset, index) => {
+          {PRESETS.map((preset) => {
             const presetKeys = preset.keys.map((k) => k === "fuel_rate" && !meta[k] ? FUEL_PID.key : k);
             const supported = presetKeys.every((k) => meta[k]);
             return <div key={preset.title} className="preset">
               <button disabled={!supported || running || busy} onClick={() => create(preset.title, presetKeys)}>{preset.title}</button>
-              <span className="hint">{preset.hint}{!supported && " Не все параметры доступны на этом ЭБУ."}</span>
-              {index === 0 && <span className="hint">Оценка MAF предполагает λ≈1: не учитывает обогащение и отсечку топлива, не подходит для дизеля и ГБО.</span>}
+              {!supported && <span className="hint">Не все параметры доступны на этом ЭБУ.</span>}
             </div>;
           })}
         </div>
@@ -230,15 +271,7 @@ export function Dashboard({ connected }: { connected: boolean }) {
         </div>}
       </div>
 
-      <div className="charts">
-        {combined.map((c) => <div key={c.id}>
-          <LiveChart title={c.title} series={c.series}
-            onEdit={!running && !busy ? () => setDraft({ id: c.id, title: c.title, keys: c.keys }) : undefined}
-            onRemove={!running && !busy ? () => setCharts((prev) => prev.filter((item) => item.id !== c.id)) : undefined} />
-          {c.series.length !== c.keys.length && <p className="hint">Часть параметров этого набора недоступна на текущем ЭБУ.</p>}
-        </div>)}
-        {singles.map((series) => <LiveChart key={series[0].key} title={series[0].name} series={series} />)}
-      </div>
+      </Drawer>
     </section>
   );
 }

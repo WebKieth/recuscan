@@ -68,8 +68,16 @@ export function ConnectionPanel({ connected, onConnected, onDisconnected }: Prop
   }
 
   async function disconnect() {
-    await api.disconnect().catch(() => {});
-    onDisconnected();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.disconnect();
+      onDisconnected();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const MODES: Record<Mode, string> = { wifi: "Wi-Fi", usb: "USB", bt: "Bluetooth" };
@@ -200,7 +208,7 @@ export function ConnectionPanel({ connected, onConnected, onDisconnected }: Prop
 
       <div className="form-row">
         {connected ? (
-          <button onClick={disconnect}>Отключиться</button>
+          <button onClick={disconnect} disabled={busy}>{busy ? "Отключение…" : "Отключиться"}</button>
         ) : (
           <button
             className="primary"

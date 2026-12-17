@@ -26,7 +26,7 @@ export default function App() {
     <div className="app">
       <header>
         <img src={logo} className="logo" alt="RecuScan" />
-        <nav>
+        {connected && <nav>
           {(Object.keys(TAB_LABELS) as Tab[]).map((t) => (
             <button
               key={t}
@@ -36,13 +36,13 @@ export default function App() {
               {TAB_LABELS[t]}
             </button>
           ))}
-        </nav>
+        </nav>}
         <span className={connected ? "status ok" : "status"}>
           {connected ? "● подключено" : "○ не подключено"}
         </span>
       </header>
-      <main>
-        {tab === "connect" && (
+      <main className={connected && tab === "dashboard" ? "monitoring-main" : undefined}>
+        {(!connected || tab === "connect") && (
           <ConnectionPanel
             connected={connected}
             onConnected={(v) => {
@@ -53,13 +53,16 @@ export default function App() {
             onDisconnected={() => {
               setConnected(false);
               setVehicle(null);
+              setTab("connect");
             }}
           />
         )}
-        {tab === "dashboard" && <Dashboard connected={connected} />}
-        {tab === "dtc" && <DtcPanel connected={connected} />}
-        {tab === "vehicle" && <VehiclePanel vehicle={vehicle} />}
-        {tab === "analysis" && <LogAnalysis />}
+        {connected && <div hidden={tab !== "dashboard"}>
+          <Dashboard connected={connected} />
+        </div>}
+        {connected && tab === "dtc" && <DtcPanel connected={connected} />}
+        {connected && tab === "vehicle" && <VehiclePanel vehicle={vehicle} />}
+        {connected && tab === "analysis" && <LogAnalysis />}
       </main>
       <footer>
         <span className="credit">
